@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blackjack Monte Carlo</title>
+<meta name="claude:search" content="Meja blackjack hijau bergaya kasino yang bisa dimainkan dengan pelatih basic strategy, lalu simulasi Monte Carlo ratusan pemain virtual yang berlomba di grafik modal secara animasi. Ada kartu basic strategy yang menyala sesuai situasi, histogram modal akhir, dan batang peluang pulang untung. Mirip kalkulator house edge dan permainan kartu kasino.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Limelight&family=Figtree:wght@400;500;600;800&display=swap">
+<style>
+/* Casino night: felt green dominant, leather rail support, chip red + brass accents. One palette in every theme. */
+:root{color-scheme:dark;--felt:#0f5c3b;--felt2:#0a4630;--deep:#062a1c;--rail:#4b1c15;--rail2:#2a0e0a;--ivory:#f5edd9;--dim:#b5cbbd;--red:#e5484d;--gold:#e8bd55;--paper:#f3ead3;--pink:#1e1510;--disp:"Limelight","Didot",Georgia,serif;--body:"Figtree",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--cw:clamp(54px,10.5vw,96px)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--deep);color:var(--ivory);font:16px/1.55 var(--body);overflow-x:clip}
+h1,h2,h3{font-family:var(--disp);font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
+p{margin:0}
+a{color:var(--gold)}
+button,input{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin-inline:auto}
+.scroll{overflow-x:auto}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============ HERO: the playable table ============ -->
+<style>
+.hero{overflow-x:clip;background:linear-gradient(var(--rail2),var(--deep) 70%);padding-bottom:clamp(20px,3vw,40px)}
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:10px 24px;margin-bottom:clamp(14px,2vw,22px)}
+.top h1{font-size:clamp(34px,6vw,52px);color:var(--gold)}
+.top p{color:var(--dim);max-width:52ch}
+.table{position:relative;isolation:isolate;max-width:1100px;margin-inline:auto;display:grid;grid-template-rows:auto auto auto;gap:clamp(4px,1vw,10px);
+  padding:clamp(16px,3vw,28px) clamp(10px,3vw,40px) clamp(34px,6vw,64px);
+  background:radial-gradient(120% 90% at 50% 10%,#1a7a51 0%,var(--felt) 45%,var(--felt2) 100%);
+  border:clamp(10px,1.6vw,18px) solid var(--rail);border-top:clamp(8px,1.2vw,12px) solid #1b0906;
+  border-radius:6px 6px 50% 50% / 6px 6px 26% 26%;
+  box-shadow:inset 0 0 0 2px rgba(0,0,0,.35),inset 0 18px 60px rgba(0,0,0,.35),0 22px 50px rgba(0,0,0,.55),0 0 0 3px #6d2b20}
+.table::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;opacity:.55;pointer-events:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .32 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.zone{display:flex;flex-direction:column;align-items:center;gap:6px}
+.who{display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px;color:var(--dim)}
+.tot{min-width:2.2em;padding:1px 9px;border-radius:99px;background:var(--ivory);color:var(--pink);font-weight:800;font-size:14px;text-align:center}
+.tot.bust{background:var(--red);color:#fff}.tot.bj{background:var(--gold)}
+.tot:empty{visibility:hidden}
+.hand{display:flex;justify-content:center;min-height:calc(var(--cw)*1.393);padding-left:calc(var(--cw)*.58)}
+.card{width:var(--cw);aspect-ratio:224/312;margin-left:calc(var(--cw)*-.58);perspective:700px;flex:none}
+.card .in{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.3,.7,.2,1)}
+.card.down .in{transform:rotateY(180deg)}
+.card img{position:absolute;inset:0;width:100%;height:100%;backface-visibility:hidden;border-radius:5%;box-shadow:0 3px 8px rgba(0,0,0,.45)}
+.card img.b{transform:rotateY(180deg)}
+.card.side{margin-top:calc(var(--cw)*.2)}.card.side .in{transform:rotate(90deg) scale(.92)}
+.print{width:min(100%,640px);justify-self:center;margin-block:-4px;pointer-events:none;user-select:none}
+.print text{font-family:var(--disp);fill:var(--gold)}
+.hands{display:flex;justify-content:center;flex-wrap:wrap;gap:clamp(10px,3vw,34px)}
+.ph{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px 6px 8px;border-radius:14px;transition:background .25s,box-shadow .25s}
+.ph.on{background:rgba(255,255,255,.07);box-shadow:0 0 0 2px var(--gold)}
+.meta{display:flex;align-items:center;gap:8px}
+.shoe{position:absolute;top:clamp(8px,1.5vw,16px);right:clamp(10px,2vw,22px);width:calc(var(--cw)*.78);aspect-ratio:224/312}
+.shoe img{position:absolute;inset:0;width:100%;border-radius:5%;box-shadow:0 2px 5px rgba(0,0,0,.5)}
+.shoe::after{content:"";position:absolute;inset:-6px -8px -8px -6px;border-radius:10px;background:linear-gradient(#2b1410,#140806);z-index:-1;box-shadow:0 4px 10px rgba(0,0,0,.5)}
+.banner{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:5}
+.banner b{font-family:var(--disp);font-weight:400;font-size:clamp(30px,6.5vw,60px);color:var(--gold);text-shadow:0 3px 0 #3b1a08,0 8px 24px rgba(0,0,0,.6);text-align:center;line-height:1}
+.banner b.lose{color:#ffd9d4}
+.banner small{display:block;font-family:var(--body);font-size:clamp(15px,2.2vw,20px);font-weight:800;color:var(--ivory);margin-top:8px;text-shadow:0 2px 6px rgba(0,0,0,.7)}
+.fly{position:absolute;width:26px;height:26px;border-radius:50%;z-index:6;pointer-events:none;left:50%;top:50%;margin:-13px;
+  background:radial-gradient(circle,var(--c) 0 46%,#fff 47% 52%,var(--c) 53%);box-shadow:0 2px 0 rgba(0,0,0,.35)}
+</style>
+<header class="band hero">
+ <div class="wrap">
+  <div class="top">
+    <h1>Blackjack Monte Carlo</h1>
+    <p>Main dulu di meja ini dengan pelatih basic strategy, lalu turun ke bawah dan biarkan ratusan pemain virtual bermain ribuan tangan. Uangnya cuma uang mainan.</p>
+  </div>
+  <div class="table" id="table">
+    <div class="shoe" aria-hidden="true" id="shoe"><img src="cards/Red_Back.svg" alt="" style="transform:translate(-5px,4px) rotate(-4deg)"><img src="cards/Red_Back.svg" alt="" style="transform:translate(-2px,2px) rotate(-2deg)"><img src="cards/Red_Back.svg" alt=""></div>
+    <div class="zone">
+      <div class="who">Dealer <span class="tot num" id="dtot"></span></div>
+      <div class="hand" id="dealer" aria-label="Kartu dealer"></div>
+    </div>
+    <svg class="print" viewBox="0 0 640 118" aria-hidden="true">
+      <path id="arc1" d="M40 14 Q320 120 600 14" fill="none"/>
+      <path id="arc2" d="M86 40 Q320 132 554 40" fill="none"/>
+      <path id="arc3" d="M120 62 Q320 144 520 62" fill="none" stroke="#e8bd55" stroke-opacity=".45" stroke-width="1.3"/>
+      <text font-size="27" letter-spacing="2"><textPath href="#arc1" startOffset="50%" text-anchor="middle">BLACKJACK PAYS 3 TO 2</textPath></text>
+      <text font-size="13.5" letter-spacing="1" opacity=".85"><textPath href="#arc2" startOffset="50%" text-anchor="middle">Dealer must draw to 16 and stand on all 17s</textPath></text>
+    </svg>
+    <div class="hands" id="hands" aria-label="Kartu kamu"></div>
+    <div class="banner" id="banner" aria-live="polite"></div>
+  </div>
+ </div>
+</header>
+
+<!-- ============ CONSOLE: bets, actions, coach ============ -->
+<style>
+.console{background:var(--deep);padding-top:0}
+.desk{max-width:1100px;margin-inline:auto;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px 22px;align-items:center;padding:16px clamp(14px,2.4vw,24px);background:linear-gradient(#22100c,#170a07);border:1px solid #5b2a20;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+@media(max-width:760px){.desk{grid-template-columns:minmax(0,1fr) auto}.desk .mid{grid-column:1/-1;order:3}}
+.bank span{display:block;font-size:13px;color:var(--dim)}
+.bank b{font-size:clamp(26px,3.4vw,34px);font-weight:800;color:var(--gold);line-height:1.1}
+.mid{display:flex;flex-direction:column;gap:10px;align-items:center}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
+.chip{--c:#c62f35;width:52px;height:52px;border-radius:50%;border:0;color:#fff;font-weight:800;font-size:14px;position:relative;
+  background:radial-gradient(circle,var(--c) 0 50%,transparent 51%),repeating-conic-gradient(from 8deg,#f7f1e3 0 16deg,var(--c) 16deg 45deg);
+  box-shadow:inset 0 0 0 3px rgba(0,0,0,.22),0 4px 0 rgba(0,0,0,.45);transition:transform .12s}
+.chip::after{content:"";position:absolute;inset:9px;border-radius:50%;border:2px dashed rgba(255,255,255,.55)}
+.chip:hover:not(:disabled){transform:translateY(-3px)}
+.chip:active:not(:disabled){transform:translateY(1px)}
+.chip:disabled{opacity:.35;cursor:not-allowed}
+.betline{font-weight:600;color:var(--dim);font-size:15px}.betline b{color:var(--ivory);font-size:18px}
+.btn{min-height:44px;padding:8px 18px;border-radius:12px;border:2px solid #7a3a2c;background:#3a1610;color:var(--ivory);font-weight:800;letter-spacing:.01em;transition:transform .1s,background .2s}
+.btn:hover:not(:disabled){background:#4c1d15}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn.rec{border-color:var(--gold);box-shadow:0 0 0 3px rgba(232,189,85,.35)}
+.btn.big{background:var(--gold);border-color:var(--gold);color:#2a1606;font-size:18px;padding-inline:26px;min-height:52px}
+.btn.big:hover:not(:disabled){background:#f2cd6e}
+.coach{min-height:1.6em;text-align:center;color:var(--ivory);font-size:15px}
+.coach em{font-style:normal;color:var(--gold);font-weight:800}
+.coach .miss{color:#ffb4ae}
+.foot{max-width:1100px;margin:12px auto 0;display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:space-between;align-items:center;font-size:14px;color:var(--dim)}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px}.stats b{color:var(--ivory)}
+.tg{display:flex;flex-wrap:wrap;gap:8px}
+.tg button{min-height:40px;padding:6px 14px;border-radius:99px;border:1.5px solid #3c6b55;background:transparent;color:var(--dim);font-weight:600;font-size:14px}
+.tg button[aria-pressed=true]{background:#174a33;color:var(--ivory);border-color:#5fae86}
+</style>
+<section class="band console" aria-label="Kontrol permainan">
+  <div class="desk">
+    <div class="bank"><span>Saldo</span><b class="num" id="bank">$1.000</b></div>
+    <div class="mid">
+      <div class="row" id="betRow">
+        <button class="chip" data-v="5" style="--c:#c62f35" type="button" aria-label="Tambah taruhan $5">5</button>
+        <button class="chip" data-v="25" style="--c:#16824f" type="button" aria-label="Tambah taruhan $25">25</button>
+        <button class="chip" data-v="100" style="--c:#202020" type="button" aria-label="Tambah taruhan $100">100</button>
+        <button class="chip" data-v="500" style="--c:#6b3bb3" type="button" aria-label="Tambah taruhan $500">500</button>
+        <span class="betline">Taruhan <b class="num" id="betAmt">$25</b></span>
+        <button class="btn" id="clear" type="button">Hapus</button>
+      </div>
+      <div class="row" id="actRow" hidden>
+        <button class="btn" id="hit" type="button" data-a="H">Hit</button>
+        <button class="btn" id="stand" type="button" data-a="S">Stand</button>
+        <button class="btn" id="dbl" type="button" data-a="D">Double</button>
+        <button class="btn" id="split" type="button" data-a="P">Split</button>
+      </div>
+      <div class="coach" id="coach" aria-live="polite">Pilih chip, lalu tekan Deal.</div>
+    </div>
+    <button class="btn big" id="deal" type="button">Deal</button>
+  </div>
+  <div class="foot">
+    <div class="stats num">
+      <span>Ronde <b id="sN">0</b></span>
+      <span>Hasil <b id="sNet">$0</b></span>
+      <span>Ikut saran <b id="sFol">–</b></span>
+    </div>
+    <div class="tg">
+      <button type="button" id="tCoach" aria-pressed="true">Saran strategi</button>
+      <button type="button" id="tBot" aria-pressed="false">Biar bot main</button>
+      <button type="button" id="tSound" aria-pressed="false">Suara</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STRATEGY CARD ============ -->
+<style>
+.paper{background:var(--paper);color:var(--pink)}
+.paper .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:860px){.paper .wrap{grid-template-columns:minmax(0,1fr)}}
+.paper h2{font-size:clamp(32px,4.4vw,46px);color:#7d1d1a}
+.paper .txt{display:flex;flex-direction:column;gap:14px;max-width:60ch}
+.key{display:flex;flex-wrap:wrap;gap:8px}
+.key span{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.key i{display:inline-grid;place-items:center;width:28px;height:24px;border-radius:5px;font-style:normal;font-weight:800;font-size:13px}
+.strat{border-collapse:separate;border-spacing:3px;font-size:13px;font-weight:800;text-align:center;margin-inline:auto}
+.strat th{font-weight:600;color:#5c4a38;padding:2px 4px;white-space:nowrap}
+.strat thead th{font-weight:800;color:var(--pink)}
+.strat tbody th{text-align:right;padding-right:8px}
+.strat td{width:clamp(26px,3.2vw,40px);height:26px;border-radius:5px;transition:transform .2s,box-shadow .2s}
+.strat .grp th{text-align:left;padding-top:10px;font-family:var(--disp);font-weight:400;font-size:17px;color:#7d1d1a}
+.H{background:#fffaf0;color:#3b2d22;box-shadow:inset 0 0 0 1px #d9cbb0}
+.S{background:#f0c64f;color:#3a2a05}
+.D,.Ds{background:#2f9a63;color:#fff}
+.P{background:#3f74c9;color:#fff}
+.strat td.now{transform:scale(1.28);box-shadow:0 0 0 3px #b3201d,0 6px 14px rgba(0,0,0,.35);position:relative;z-index:1}
+.strat tr.now th{color:#b3201d}
+.strat th.now{color:#b3201d;text-decoration:underline 3px}
+</style>
+<section class="band paper" aria-labelledby="sh">
+ <div class="wrap">
+  <div class="txt">
+    <h2 id="sh">Kartu basic strategy</h2>
+    <p>Ini tabel yang dipakai pelatih di meja atas dan semua pemain virtual di simulasi. Baris adalah kartumu, kolom adalah kartu terbuka dealer. Saat kamu main, kotak yang menyala merah adalah situasimu sekarang.</p>
+    <div class="key">
+      <span><i class="H">H</i>Hit</span><span><i class="S">S</i>Stand</span><span><i class="D">D</i>Double, kalau tak boleh: hit</span><span><i class="Ds">Ds</i>Double, kalau tak boleh: stand</span><span><i class="P">P</i>Split</span>
+    </div>
+    <p style="font-size:15px;color:#5c4a38">Mengikuti tabel ini menurunkan keunggulan kasino ke sekitar 0,5%. Tidak membuatmu menang, hanya membuatmu kalah paling lambat.</p>
+  </div>
+  <div class="scroll"><table class="strat num" id="strat" aria-label="Tabel basic strategy"></table></div>
+ </div>
+</section>
+
+<!-- ============ MONTE CARLO ============ -->
+<style>
+.mc{background:var(--felt2);background:linear-gradient(var(--felt2),var(--deep))}
+.mchead{display:flex;flex-direction:column;gap:8px;margin-bottom:clamp(16px,2.4vw,26px)}
+.mchead small{font-weight:600;color:var(--gold);font-size:15px}
+.mchead h2{font-size:clamp(30px,4.6vw,48px);max-width:24ch}
+.mchead p{color:var(--dim);max-width:66ch}
+.setup{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:end;padding:16px;border-radius:16px;background:rgba(0,0,0,.25);margin-bottom:18px}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+legend{font-size:14px;color:var(--dim);font-weight:600;padding:0;margin-bottom:6px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg label{min-height:40px;display:inline-grid;place-items:center;padding:4px 13px;border-radius:99px;border:1.5px solid #3c6b55;color:var(--dim);font-weight:600;font-size:14px;cursor:pointer;transition:background .15s}
+.seg input:checked+label{background:var(--gold);border-color:var(--gold);color:#2a1606}
+.seg input:focus-visible+label{outline:3px solid var(--gold);outline-offset:2px}
+.money{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--dim);font-weight:600}
+.money input{width:120px;min-height:44px;font-size:16px;border-radius:10px;border:1.5px solid #3c6b55;background:#062218;color:var(--ivory);padding:6px 10px}
+.go{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
+.mcgrid{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);gap:clamp(14px,2.4vw,28px)}
+@media(max-width:860px){.mcgrid{grid-template-columns:minmax(0,1fr)}}
+.chart{position:relative}
+.chart canvas,.side canvas{display:block;width:100%}
+.ctr{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-weight:600;color:var(--dim)}
+.ctr b{color:var(--ivory);font-size:18px}
+.track{height:5px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin-bottom:10px}
+.track i{display:block;height:100%;width:0;background:var(--gold)}
+.side{display:flex;flex-direction:column;gap:14px}
+.side h3{font-family:var(--body);font-weight:600;font-size:15px;color:var(--dim)}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+.figs div{border-top:1px solid rgba(255,255,255,.14);padding-top:8px}
+.figs span{display:block;font-size:13.5px;color:var(--dim)}
+.figs b{font-size:clamp(24px,3vw,32px);font-weight:800;line-height:1.15}
+.up{color:var(--gold)}.dn{color:#ff8f88}
+.hist{margin-top:clamp(18px,3vw,30px)}
+.hist canvas{display:block;width:100%}
+.hist h3{font-family:var(--body);font-weight:600;font-size:15px;color:var(--dim);margin-bottom:8px}
+.lab{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;color:var(--dim);margin-top:8px}
+.lab i{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+</style>
+<section class="band mc" aria-labelledby="mcH">
+ <div class="wrap">
+  <div class="mchead">
+    <small>Simulasi Monte Carlo</small>
+    <h2 id="mcH">Menghitung…</h2>
+    <p id="mcSub">Setiap garis adalah modal satu pemain virtual yang main basic strategy. Emas berarti sedang untung, merah berarti sedang rugi.</p>
+  </div>
+
+  <form class="setup" id="setup" novalidate>
+    <fieldset><legend>Pemain</legend><div class="seg">
+      <input type="radio" name="mcP" id="p100" value="100"><label for="p100">100</label>
+      <input type="radio" name="mcP" id="p200" value="200" checked><label for="p200">200</label>
+      <input type="radio" name="mcP" id="p500" value="500"><label for="p500">500</label>
+      <input type="radio" name="mcP" id="p1000" value="1000"><label for="p1000">1.000</label>
+    </div></fieldset>
+    <fieldset><legend>Tangan per pemain</legend><div class="seg">
+      <input type="radio" name="mcN" id="n100" value="100"><label for="n100">100</label>
+      <input type="radio" name="mcN" id="n1000" value="1000" checked><label for="n1000">1.000</label>
+      <input type="radio" name="mcN" id="n5000" value="5000"><label for="n5000">5.000</label>
+      <input type="radio" name="mcN" id="n10000" value="10000"><label for="n10000">10.000</label>
+    </div></fieldset>
+    <fieldset><legend>Strategi</legend><div class="seg">
+      <input type="radio" name="mcS" id="sBasic" value="basic" checked><label for="sBasic">Basic strategy</label>
+      <input type="radio" name="mcS" id="sDealer" value="dealer"><label for="sDealer">Tiru dealer</label>
+    </div></fieldset>
+    <fieldset><legend>Blackjack dibayar</legend><div class="seg">
+      <input type="radio" name="mcY" id="y32" value="1.5" checked><label for="y32">3:2</label>
+      <input type="radio" name="mcY" id="y65" value="1.2"><label for="y65">6:5</label>
+    </div></fieldset>
+    <label class="money" for="mcBet">Taruhan ($)<input id="mcBet" type="number" min="1" step="1" value="100" inputmode="numeric"></label>
+    <label class="money" for="mcBank">Modal awal ($)<input id="mcBank" type="number" min="10" step="1" value="5000" inputmode="numeric"></label>
+    <div class="go">
+      <button class="btn big" id="mcGo" type="submit">Kocok &amp; mainkan</button>
+      <button class="btn" id="mcSkip" type="button" disabled>Lewati animasi</button>
+    </div>
+  </form>
+
+  <div class="mcgrid">
+    <div class="chart">
+      <div class="ctr num"><span>Tangan ke-<b id="mcCount">0</b> dari <span id="mcTotal">1.000</span></span><span id="mcPlayed"></span></div>
+      <div class="track"><i id="mcBar"></i></div>
+      <canvas id="paths" role="img" aria-label="Grafik modal setiap pemain terhadap jumlah tangan"></canvas>
+    </div>
+    <div class="side">
+      <h3 id="seatT">200 kursi, satu titik per pemain</h3>
+      <canvas id="seats" role="img" aria-label="Kursi pemain: emas untung, merah rugi, kosong bangkrut"></canvas>
+      <div class="figs num">
+        <div><span>Masih untung</span><b id="fAhead">–</b></div>
+        <div><span>Bangkrut</span><b id="fRuin">–</b></div>
+        <div><span>House edge terukur</span><b id="fEdge">–</b></div>
+        <div><span>Tangan dimainkan</span><b id="fHands">–</b></div>
+      </div>
+    </div>
+  </div>
+  <div class="hist">
+    <h3>Sebaran modal akhir semua pemain</h3>
+    <canvas id="hist" role="img" aria-label="Histogram modal akhir"></canvas>
+    <div class="lab"><span><i style="background:var(--gold)"></i>Pulang untung</span><span><i style="background:var(--red)"></i>Pulang rugi</span><span>Garis putus-putus: modal awal</span></div>
+  </div>
+ </div>
+</section>
+
+<!-- ============ THEORY ============ -->
+<style>
+.theory{background:var(--felt)}
+.theory .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(24px,4vw,60px)}
+@media(max-width:900px){.theory .wrap{grid-template-columns:minmax(0,1fr)}}
+.theory h2{font-size:clamp(28px,3.8vw,40px);margin-bottom:10px}
+.theory .lead{color:var(--dim);margin-bottom:18px;max-width:60ch}
+.bars{display:flex;flex-direction:column;gap:7px}
+.br{display:grid;grid-template-columns:6.2em minmax(0,1fr) 5.4em;gap:10px;align-items:center;font-size:15px;padding:3px 6px;border-radius:8px}
+.br.on{background:rgba(0,0,0,.25);box-shadow:0 0 0 2px var(--gold)}
+.br>span:first-child{color:var(--dim);font-weight:600}
+.bt{position:relative;height:22px;border-radius:5px;background:rgba(0,0,0,.22)}
+.bt i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:linear-gradient(90deg,#cf9f3c,var(--gold))}
+.bt em{position:absolute;right:6px;top:50%;transform:translateY(-50%);font-style:normal;font-weight:800;font-size:13px;color:var(--ivory)}
+.bt i+em{color:var(--ivory)}
+.bt .me{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1.5px;background:var(--ivory);border-radius:2px}
+.bt .me::after{content:attr(data-t);position:absolute;top:calc(100% + 2px);z-index:2;background:var(--deep);padding:0 6px;border-radius:4px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:800;color:var(--ivory)}
+.br>span:last-child{text-align:right;color:#ffc9c4;font-weight:600}
+.half{position:relative;margin-left:calc(6.2em + 16px);margin-right:calc(5.4em + 16px);height:18px;font-size:13px;color:var(--dim)}
+.half span{position:absolute;left:100%;transform:translateX(-100%);white-space:nowrap}
+.why{display:flex;flex-direction:column;gap:12px}
+.why p{color:var(--dim);max-width:58ch}
+.pair{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:4px 10px;align-items:center;font-size:14px}
+.pair>span{color:var(--dim);font-weight:600;grid-row:span 2}
+.pb{height:14px;border-radius:4px}
+.pb.s{background:#9fd3b6}.pb.e{background:var(--red)}
+.pairs{display:flex;flex-direction:column;gap:12px;margin-top:4px}
+.why .lab i{height:8px}
+</style>
+<section class="band theory" aria-labelledby="th">
+ <div class="wrap">
+  <div>
+    <h2 id="th">Makin lama main, makin kecil peluang pulang untung</h2>
+    <p class="lead">Peluang masih untung secara teori untuk basic strategy dengan bayaran 3:2, taruhan $100 per tangan, tanpa batas modal. Kolom kanan adalah rata-rata kerugian. Baris yang bergaris emas mengikuti pilihan simulasimu.</p>
+    <div class="bars num" id="bars">
+      <div class="br" data-h="100"><span>100</span><div class="bt"><i style="width:96.2%"></i><em>48%</em></div><span>−$54</span></div>
+      <div class="br" data-h="500"><span>500</span><div class="bt"><i style="width:91.8%"></i><em>46%</em></div><span>−$269</span></div>
+      <div class="br" data-h="1000"><span>1.000</span><div class="bt"><i style="width:88.2%"></i><em>44%</em></div><span>−$538</span></div>
+      <div class="br" data-h="2000"><span>2.000</span><div class="bt"><i style="width:83.6%"></i><em>42%</em></div><span>−$1.076</span></div>
+      <div class="br" data-h="5000"><span>5.000</span><div class="bt"><i style="width:74.2%"></i><em>37%</em></div><span>−$2.691</span></div>
+      <div class="br" data-h="10000"><span>10.000</span><div class="bt"><i style="width:64.2%"></i><em>32%</em></div><span>−$5.382</span></div>
+      <div class="br" data-h="20000"><span>20.000</span><div class="bt"><i style="width:51%"></i><em>26%</em></div><span>−$10.765</span></div>
+      <div class="br" data-h="50000"><span>50.000</span><div class="bt"><i style="width:29.8%"></i><em>15%</em></div><span>−$26.912</span></div>
+      <div class="br" data-h="100000"><span>100.000</span><div class="bt"><i style="width:14%"></i><em>7%</em></div><span>−$53.825</span></div>
+    </div>
+    <div class="half"><span>ujung kanan = 50%, lempar koin</span></div>
+  </div>
+  <div class="why">
+    <h2>Kenapa kasino selalu menang</h2>
+    <p>Keberuntungan memang besar, tapi tumbuhnya cuma sebesar akar jumlah tangan. Keunggulan kasino kecil, tapi tumbuh lurus. Di awal, ayunan keberuntungan jauh lebih besar dari edge. Setelah sekitar 50.000 tangan, edge menyusul dan tidak pernah tertinggal lagi.</p>
+    <div class="pairs num" id="pairs"></div>
+    <div class="lab"><span><i style="background:#9fd3b6"></i>Ayunan keberuntungan khas (±1 simpangan baku)</span><span><i style="background:var(--red)"></i>Kerugian rata-rata dari edge</span></div>
+  </div>
+ </div>
+</section>
+
+<style>
+footer{background:var(--deep);color:var(--dim);font-size:14px}
+footer .wrap{display:flex;flex-direction:column;gap:8px;max-width:1180px}
+footer p{max-width:90ch}
+</style>
+<footer class="band">
+ <div class="wrap">
+  <p>Aturan meja dan simulasi: dek tak terbatas, dealer stand di semua 17 dan mengintip blackjack, double boleh setelah split, split hingga 4 tangan, as hasil split dapat satu kartu, tanpa surrender dan asuransi. Pemain virtual berhenti saat modalnya kurang dari satu taruhan.</p>
+  <p>Gambar kartu: <a href="https://github.com/richardschneider/cardsJS">cardsJS</a> karya Richard Schneider, lisensi MIT. Uang di halaman ini uang mainan.</p>
+ </div>
+</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fmt=n=>Math.round(Math.abs(n)).toLocaleString('id-ID');
+const usd=n=>(n<0?'−$':'$')+fmt(n);
+const sgn=n=>(n>0?'+':'')+usd(n);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* ---------- basic strategy (shared by coach, card and simulation) ---------- */
+function hv(c){let t=0,a=0;for(const v of c){t+=v;if(v===11)a++}while(t>21&&a){t-=10;a--}return [t,a>0]}
+function shouldSplit(v,up){
+  if(v===11||v===8)return true;
+  if(v===10||v===5)return false;
+  if(v===9)return up!==7&&up!==10&&up!==11;
+  if(v===7)return up<=7;
+  if(v===6)return up<=6;
+  if(v===4)return up===5||up===6;
+  return up<=7;
+}
+function decide(t,soft,up,two){
+  if(soft){
+    if(t>=19)return 'S';
+    if(t===18){if(up>=3&&up<=6)return two?'D':'S';return(up===2||up===7||up===8)?'S':'H'}
+    if(t===17)return(two&&up>=3&&up<=6)?'D':'H';
+    if(t===15||t===16)return(two&&up>=4&&up<=6)?'D':'H';
+    if(t===13||t===14)return(two&&up>=5&&up<=6)?'D':'H';
+    return 'H';
+  }
+  if(t>=17)return 'S';
+  if(t>=13)return up<=6?'S':'H';
+  if(t===12)return(up>=4&&up<=6)?'S':'H';
+  if(t===11)return(two&&up<=10)?'D':'H';
+  if(t===10)return(two&&up<=9)?'D':'H';
+  if(t===9)return(two&&up>=3&&up<=6)?'D':'H';
+  return 'H';
+}
+
+/* ---------- strategy card ---------- */
+const UPS=[2,3,4,5,6,7,8,9,10,11];
+const upName=v=>v===11?'A':String(v);
+function cell(a,soft,t){return(a==='D'&&soft&&t===18)?'Ds':a}
+const groups=[
+  ['Total keras',[8,9,10,11,12,13,14,15,16,17].map(t=>({k:'h'+t,l:t===8?'8 ke bawah':t===17?'17+':String(t),f:u=>decide(t,false,u,true)}))],
+  ['Total lunak (dengan As)',[2,3,4,5,6,7,8,9].map(x=>({k:'s'+(11+x),l:'A,'+x,f:u=>cell(decide(11+x,true,u,true),true,11+x)}))],
+  ['Pasangan',[2,3,4,5,6,7,8,9,10,11].map(v=>({k:'p'+v,l:v===11?'A,A':v+','+v,f:u=>shouldSplit(v,u)?'P':(v===11?decide(12,true,u,true):decide(2*v,false,u,true))}))]
+];
+$('strat').innerHTML='<thead><tr><th>Kamu \\ Dealer</th>'+UPS.map(u=>`<th data-u="${u}">${upName(u)}</th>`).join('')+'</tr></thead><tbody>'+
+  groups.map(([g,rows])=>`<tr class="grp"><th colspan="11">${g}</th></tr>`+rows.map(r=>`<tr data-k="${r.k}"><th>${r.l}</th>`+UPS.map(u=>{const a=r.f(u);return `<td class="${a}" data-u="${u}">${a}</td>`}).join('')+'</tr>').join('')).join('')+'</tbody>';
+function markStrat(k,u){
+  document.querySelectorAll('#strat .now').forEach(e=>e.classList.remove('now'));
+  if(!k)return;
+  const tr=document.querySelector(`#strat tr[data-k="${k}"]`);if(!tr)return;
+  tr.classList.add('now');tr.querySelector(`td[data-u="${u}"]`)?.classList.add('now');
+  document.querySelector(`#strat thead th[data-u="${u}"]`)?.classList.add('now');
+}
+
+/* ---------- sound (synthesised, off by default) ---------- */
+let AC=null;
+function snd(kind){
+  if(!G.sound||!AC)return;
+  const t=AC.currentTime;
+  if(kind==='card'){
+    const len=Math.floor(AC.sampleRate*.06),buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);
+    for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*((1-i/len)**3);
+    const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();
+    f.type='bandpass';f.frequency.value=2600;g.gain.value=.5;s.buffer=buf;s.connect(f).connect(g).connect(AC.destination);s.start(t);
+  }else{
+    [1900,2700].forEach((fr,i)=>{const o=AC.createOscillator(),g=AC.createGain();o.type='triangle';o.frequency.value=fr;
+      g.gain.setValueAtTime(.0001,t+i*.03);g.gain.exponentialRampToValueAtTime(kind==='win'?.22:.12,t+i*.03+.005);g.gain.exponentialRampToValueAtTime(.0001,t+i*.03+.12);
+      o.connect(g).connect(AC.destination);o.start(t+i*.03);o.stop(t+i*.03+.15)});
+  }
+}
+
+/* ---------- the playable table ---------- */
+const SUITS=['S','H','D','C'],RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+function newCard(){const r=RANKS[Math.random()*13|0],s=SUITS[Math.random()*4|0];return{r,s,v:r==='A'?11:(r.length>1||'JQK'.includes(r))?10:+r}}
+const G={bank:1000,bet:25,phase:'bet',hands:[],dealer:[],active:0,coach:true,bot:false,sound:false,busy:false,stats:{n:0,net:0,follow:0,dec:0}};
+const NAME={H:'Hit',S:'Stand',D:'Double',P:'Split'};
+const spd=()=>RM?0:(G.bot?.55:1);
+
+function cardEl(c,down){
+  const el=document.createElement('div');el.className='card'+(down?' down':'');
+  el.innerHTML=`<div class="in"><img class="f" src="cards/${c.r}${c.s}.svg" alt="${c.r} ${({S:'sekop',H:'hati',D:'wajik',C:'keriting'})[c.s]}"><img class="b" src="cards/Red_Back.svg" alt=""></div>`;
+  return el;
+}
+async function dealTo(box,c,down,side){
+  const el=cardEl(c,down);if(side)el.classList.add('side');
+  box.appendChild(el);snd('card');
+  if(spd()>0){
+    const a=$('shoe').getBoundingClientRect(),b=el.getBoundingClientRect();
+    el.animate([{transform:`translate(${a.left-b.left}px,${a.top-b.top}px) rotate(-16deg) scale(.8)`},{transform:'none'}],{duration:360*spd(),easing:'cubic-bezier(.2,.75,.25,1)'});
+    await sleep(240*spd());
+  }
+  return el;
+}
+function handBox(h){
+  const d=document.createElement('div');d.className='ph';
+  d.innerHTML='<div class="hand"></div><div class="meta"><span class="tot num"></span><span class="chipbet num"></span></div>';
+  h.el=d;return d;
+}
+function vals(cards){return cards.map(c=>c.v)}
+function paintHand(h,i){
+  const [t,soft]=hv(vals(h.cards)),tot=h.el.querySelector('.tot');
+  const bj=h.cards.length===2&&t===21&&G.hands.length===1;
+  tot.textContent=bj?'BJ':(soft&&t<21?(t-10)+'/'+t:t);
+  tot.className='tot num'+(t>21?' bust':'')+(t===21?' bj':'');
+  h.el.querySelector('.chipbet').textContent=usd(h.bet)+(h.dbl?' ×2':'');
+  h.el.classList.toggle('on',G.phase==='play'&&i===G.active&&G.hands.length>0);
+}
+function paintDealer(all){
+  const v=all?vals(G.dealer):[G.dealer[0]?.v].filter(Boolean);
+  if(!v.length){$('dtot').textContent='';return}
+  const [t]=hv(v);$('dtot').textContent=t;$('dtot').className='tot num'+(t>21?' bust':'')+(t===21&&all&&G.dealer.length===2?' bj':'');
+}
+function paint(){
+  $('bank').textContent=usd(G.bank);
+  $('betAmt').textContent=usd(G.bet);
+  G.hands.forEach(paintHand);
+  const bet=G.phase==='bet';
+  $('betRow').hidden=!bet;$('actRow').hidden=G.phase!=='play';
+  $('deal').hidden=!bet;
+  const broke=bet&&G.bank<5;
+  $('deal').textContent=broke?'Isi ulang $1.000':'Deal';
+  $('deal').disabled=G.bot||(!broke&&(G.bet<=0||G.bet>G.bank));
+  document.querySelectorAll('.chip').forEach(b=>b.disabled=G.bot||+b.dataset.v>G.bank-G.bet);
+  $('clear').disabled=G.bot;
+  const s=G.stats;$('sN').textContent=s.n.toLocaleString('id-ID');$('sNet').textContent=sgn(s.net);
+  $('sFol').textContent=s.dec?`${Math.round(s.follow/s.dec*100)}% (${s.follow}/${s.dec})`:'–';
+  if(G.phase==='play'){
+    const h=G.hands[G.active],can=abil(h),rec=recommend();
+    $('hit').disabled=$('stand').disabled=G.bot;
+    $('dbl').disabled=G.bot||!can.dbl;$('split').disabled=G.bot||!can.split;
+    ['hit','stand','dbl','split'].forEach(id=>$(id).classList.toggle('rec',G.coach&&$(id).dataset.a===rec));
+    const [t,soft]=hv(vals(h.cards)),up=G.dealer[0].v;
+    if(G.coach){
+      const what=can.pair?`pasangan ${h.cards[0].r}`:(soft?`soft ${t}`:`total ${t}`);
+      if(!G.missNote)$('coach').innerHTML=`Saran: <em>${NAME[rec]}</em> · ${what} lawan ${upName(up)}`;
+      markStrat(stratKey(h),up);
+    }else{if(!G.missNote)$('coach').textContent='Giliranmu. Hit, Stand, Double, atau Split?';markStrat(null)}
+  }else markStrat(null);
+}
+function abil(h){
+  const two=h.cards.length===2,pair=two&&h.cards[0].v===h.cards[1].v;
+  return{two,pair,dbl:two&&!h.splitAces&&G.bank>=h.bet,split:pair&&G.hands.length<4&&G.bank>=h.bet};
+}
+function stratKey(h){
+  const v=vals(h.cards),[t,soft]=hv(v),c=abil(h);
+  if(c.pair&&G.hands.length<4)return 'p'+v[0];
+  if(soft&&t<=20&&t>=13)return 's'+t;
+  return 'h'+Math.max(8,Math.min(17,t));
+}
+function recommend(){
+  const h=G.hands[G.active],c=abil(h),v=vals(h.cards),[t,soft]=hv(v),up=G.dealer[0].v;
+  if(c.split&&shouldSplit(v[0],up))return 'P';
+  let a=decide(t,soft,up,c.two);
+  if(a==='D'&&!c.dbl)a=(soft&&t===18)?'S':'H';
+  return a;
+}
+function banner(txt,sub,lose){
+  const b=$('banner');b.innerHTML=`<div><b class="${lose?'lose':''}">${txt}</b>${sub?`<small class="num">${sub}</small>`:''}</div>`;
+  if(!RM)b.firstChild.animate([{transform:'scale(.4)',opacity:0},{transform:'scale(1.08)',opacity:1,offset:.6},{transform:'scale(1)',opacity:1}],{duration:420,easing:'ease-out'});
+}
+function burst(n){
+  if(RM)return;
+  const cols=['#c62f35','#16824f','#202020','#6b3bb3','#e8bd55'];
+  for(let i=0;i<n;i++){
+    const d=document.createElement('i');d.className='fly';d.style.setProperty('--c',cols[i%cols.length]);$('table').appendChild(d);
+    const ang=Math.random()*Math.PI*2,r=90+Math.random()*180;
+    d.animate([{transform:'translate(0,0) scale(.4)',opacity:1},{transform:`translate(${Math.cos(ang)*r}px,${Math.sin(ang)*r*.7-40}px) scale(1) rotate(${Math.random()*360}deg)`,opacity:1,offset:.7},{transform:`translate(${Math.cos(ang)*r*1.1}px,${Math.sin(ang)*r*.7+30}px) scale(.9)`,opacity:0}],{duration:1000+Math.random()*300,easing:'cubic-bezier(.2,.7,.3,1)'}).onfinish=()=>d.remove();
+  }
+}
+async function clearTable(){
+  const els=[...document.querySelectorAll('#dealer .card,#hands .ph')];
+  if(els.length&&spd()>0){els.forEach(e=>e.animate([{opacity:1},{opacity:0,transform:'translateY(-30px)'}],{duration:220*spd(),fill:'forwards'}));await sleep(220*spd())}
+  $('dealer').innerHTML='';$('hands').innerHTML='';$('banner').innerHTML='';$('dtot').textContent='';
+}
+async function startRound(){
+  if(G.busy)return;
+  if(G.bank<5&&G.phase==='bet'){G.bank=1000;G.bet=Math.min(G.bet||25,1000);paint();$('coach').textContent='Saldo diisi ulang. Uang mainan, jangan khawatir.';return}
+  if(G.bet<=0||G.bet>G.bank)return;
+  G.busy=true;G.missNote=false;
+  await clearTable();
+  G.bank-=G.bet;snd('chip');
+  G.hands=[{cards:[],bet:G.bet,done:false}];G.dealer=[];G.active=0;G.phase='deal';
+  $('hands').appendChild(handBox(G.hands[0]));paint();
+  $('coach').textContent='Membagikan kartu…';
+  const h=G.hands[0],box=h.el.querySelector('.hand');
+  h.cards.push(newCard());await dealTo(box,h.cards[0]);paintHand(h,0);
+  G.dealer.push(newCard());await dealTo($('dealer'),G.dealer[0]);paintDealer(false);
+  h.cards.push(newCard());await dealTo(box,h.cards[1]);paintHand(h,0);
+  G.dealer.push(newCard());G.hole=await dealTo($('dealer'),G.dealer[1],true);
+  const pBJ=hv(vals(h.cards))[0]===21,dBJ=hv(vals(G.dealer))[0]===21;
+  if(G.dealer[0].v>=10&&!dBJ&&!pBJ){$('coach').textContent='Dealer mengintip kartu tertutup… bukan blackjack.';await sleep(500*spd())}
+  if(dBJ||pBJ){G.busy=false;return settle(true)}
+  G.phase='play';G.busy=false;paint();
+}
+async function act(a){
+  if(G.busy||G.phase!=='play')return;
+  const h=G.hands[G.active],c=abil(h);
+  if(a==='D'&&!c.dbl||a==='P'&&!c.split)return;
+  G.busy=true;
+  const rec=recommend();G.stats.dec++;
+  if(a===rec){G.stats.follow++;G.missNote=false}
+  else{G.missNote=true;$('coach').innerHTML=`<span class="miss">Kamu pilih ${NAME[a]}, saran basic strategy: ${NAME[rec]}.</span>`}
+  const box=h.el.querySelector('.hand');
+  if(a==='H'){
+    h.cards.push(newCard());await dealTo(box,h.cards.at(-1));
+    const t=hv(vals(h.cards))[0];if(t>=21)h.done=true;
+  }else if(a==='S'){h.done=true}
+  else if(a==='D'){
+    G.bank-=h.bet;h.bet*=2;h.dbl=true;snd('chip');paint();
+    h.cards.push(newCard());await dealTo(box,h.cards.at(-1),false,true);h.done=true;
+  }else if(a==='P'){
+    G.bank-=h.bet;snd('chip');
+    const nh={cards:[h.cards.pop()],bet:h.bet,done:false,splitAces:h.cards[0].v===11};h.splitAces=nh.splitAces;
+    box.lastElementChild.remove();
+    G.hands.splice(G.active+1,0,nh);handBox(nh);
+    G.hands.forEach(x=>$('hands').appendChild(x.el));
+    nh.el.querySelector('.hand').appendChild(cardEl(nh.cards[0]));
+    paint();
+    h.cards.push(newCard());await dealTo(box,h.cards.at(-1));
+    nh.cards.push(newCard());await dealTo(nh.el.querySelector('.hand'),nh.cards.at(-1));
+    if(h.splitAces){h.done=nh.done=true}
+    [h,nh].forEach(x=>{if(hv(vals(x.cards))[0]===21)x.done=true});
+  }
+  G.busy=false;paint();
+  if(h.done)await next();
+}
+async function next(){
+  while(G.active<G.hands.length&&G.hands[G.active].done)G.active++;
+  if(G.active<G.hands.length){
+    const h=G.hands[G.active];
+    if(hv(vals(h.cards))[0]===21){h.done=true;return next()}
+    G.missNote=false;paint();return;
+  }
+  G.busy=true;G.phase='dealer';paint();
+  G.hole.classList.remove('down');snd('card');await sleep(450*spd());paintDealer(true);
+  if(G.hands.some(h=>hv(vals(h.cards))[0]<=21)){
+    while(hv(vals(G.dealer))[0]<17){G.dealer.push(newCard());await dealTo($('dealer'),G.dealer.at(-1));paintDealer(true);await sleep(160*spd())}
+  }
+  G.busy=false;settle(false);
+}
+async function settle(natural){
+  G.hole?.classList.remove('down');paintDealer(true);
+  const d=hv(vals(G.dealer))[0],dBJ=G.dealer.length===2&&d===21;
+  let back=0,stake=0,txt='',lose=false;
+  for(const h of G.hands){
+    const t=hv(vals(h.cards))[0],bj=natural&&h.cards.length===2&&t===21&&G.hands.length===1;stake+=h.bet;
+    if(bj&&!dBJ){back+=h.bet*2.5;txt='Blackjack!'}
+    else if(bj&&dBJ){back+=h.bet;txt='Push'}
+    else if(dBJ){txt='Dealer blackjack';lose=true}
+    else if(t>21){txt='Bust';lose=true}
+    else if(d>21||t>d){back+=h.bet*2;txt=d>21?'Dealer bust!':'Menang!'}
+    else if(t===d){back+=h.bet;txt='Push'}
+    else{txt='Kalah';lose=true}
+  }
+  const net=back-stake;G.bank+=back;G.stats.n++;G.stats.net+=net;
+  if(G.hands.length>1){txt=net>0?'Menang!':net<0?'Kalah':'Impas';lose=net<0}
+  banner(txt,net===0?'taruhan kembali':sgn(net),lose&&net<0);
+  if(net>0){snd('win');burst(txt==='Blackjack!'?24:12)}
+  G.phase='bet';G.missNote=false;
+  if(G.bet>G.bank)G.bet=G.bank>=5?Math.floor(G.bank/5)*5:0;
+  $('coach').textContent=G.bank<5?'Saldo habis. Itulah house edge bekerja.':'Taruhan yang sama siap. Tekan Deal untuk ronde berikutnya.';
+  paint();save();
+}
+async function botLoop(){
+  while(G.bot){
+    if(!G.busy){
+      if(G.phase==='bet'){if(G.bank<5){G.bank=1000}if(!G.bet)G.bet=Math.min(25,G.bank);await startRound()}
+      else if(G.phase==='play')await act(recommend());
+    }
+    await sleep(G.phase==='bet'?900:380);
+  }
+  paint();
+}
+document.querySelectorAll('.chip').forEach(b=>b.addEventListener('click',()=>{if(G.phase!=='bet')return;G.bet+=+b.dataset.v;snd('chip');paint()}));
+$('clear').addEventListener('click',()=>{G.bet=0;paint()});
+$('deal').addEventListener('click',()=>startRound());
+['hit','stand','dbl','split'].forEach(id=>$(id).addEventListener('click',()=>act($(id).dataset.a)));
+addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;const k=e.key.toLowerCase(),m={h:'H',s:'S',d:'D',p:'P'};
+  if(G.phase==='play'&&m[k]&&!G.bot){act(m[k])}});
+$('tCoach').addEventListener('click',e=>{G.coach=!G.coach;e.currentTarget.setAttribute('aria-pressed',G.coach);G.missNote=false;paint()});
+$('tBot').addEventListener('click',e=>{G.bot=!G.bot;e.currentTarget.setAttribute('aria-pressed',G.bot);paint();if(G.bot)botLoop()});
+$('tSound').addEventListener('click',e=>{G.sound=!G.sound;e.currentTarget.setAttribute('aria-pressed',G.sound);
+  if(G.sound&&!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(_){G.sound=false;e.currentTarget.setAttribute('aria-pressed',false)}}
+  AC?.resume?.();snd('chip')});
+
+/* preload every face so dealt cards never flash blank */
+setTimeout(()=>{for(const r of RANKS)for(const s of SUITS){const i=new Image();i.src=`cards/${r}${s}.svg`}},800);
+
+/* ---------- Monte Carlo engine ---------- */
+function draw(){const r=(Math.random()*13|0)+1;return r===1?11:(r>=10?10:r)}
+function playBasic(c,up,depth){
+  if(c.length===2&&c[0]===c[1]&&depth<3&&shouldSplit(c[0],up)){
+    if(c[0]===11)return[[hv([11,draw()])[0],1],[hv([11,draw()])[0],1]];
+    return playBasic([c[0],draw()],up,depth+1).concat(playBasic([c[0],draw()],up,depth+1));
+  }
+  for(;;){const [t,soft]=hv(c);if(t>21)return[[t,1]];const a=decide(t,soft,up,c.length===2);
+    if(a==='S')return[[t,1]];if(a==='D'){c.push(draw());return[[hv(c)[0],2]]}c.push(draw())}
+}
+function simHand(strat,pay){
+  const p=[draw(),draw()],d=[draw(),draw()],up=d[0],pb=hv(p)[0]===21,db=hv(d)[0]===21;
+  if(db)return pb?0:-1;if(pb)return pay;
+  let hs;if(strat==='basic')hs=playBasic(p,up,0);else{while(hv(p)[0]<17)p.push(draw());hs=[[hv(p)[0],1]]}
+  let stake=0,all=true;for(const [t,b] of hs){stake+=b;if(t<=21)all=false}
+  if(all)return -stake;
+  while(hv(d)[0]<17)d.push(draw());
+  const dt=hv(d)[0];let r=0;for(const [t,b] of hs){if(t>21)r-=b;else if(dt>21||t>dt)r+=b;else if(t<dt)r-=b}
+  return r;
+}
+
+let M=null,raf=0;
+const radio=n=>document.querySelector(`input[name="${n}"]:checked`).value;
+function setupRun(){
+  const P=+radio('mcP'),H=+radio('mcN'),strat=radio('mcS'),pay=+radio('mcY');
+  const bet=Math.max(1,Math.round(+$('mcBet').value||100)),start=Math.max(bet,Math.round(+$('mcBank').value||5000));
+  const S=Math.min(H,200),marks=new Int32Array(S+1);for(let i=0;i<=S;i++)marks[i]=Math.round(i*H/S);
+  const bank=new Float64Array(P).fill(start),data=new Float32Array(P*(S+1));
+  for(let p=0;p<P;p++)data[p*(S+1)]=start;
+  M={P,H,S,strat,pay,bet,start,marks,bank,data,ruined:new Uint8Array(P),h:0,k:1,net:0,n:0,lo:start,hi:start,vlo:start-bet*4,vhi:start+bet*4,skip:false,done:false};
+  $('mcTotal').textContent=H.toLocaleString('id-ID');
+  $('seatT').textContent=`${P.toLocaleString('id-ID')} kursi, satu titik per pemain`;
+  document.querySelectorAll('.br').forEach(r=>{r.classList.toggle('on',+r.dataset.h===H);r.querySelector('.me')?.remove()});
+}
+function step(budget,maxRounds){
+  const t0=performance.now();let rounds=0;
+  while(M.h<M.H&&rounds<maxRounds&&performance.now()-t0<budget){
+    M.h++;rounds++;
+    for(let p=0;p<M.P;p++){
+      if(M.bank[p]>=M.bet){const r=simHand(M.strat,M.pay);M.bank[p]=Math.max(0,M.bank[p]+r*M.bet);M.net+=r;M.n++;if(M.bank[p]<M.bet)M.ruined[p]=1}
+    }
+    while(M.k<=M.S&&M.marks[M.k]===M.h){
+      const base=M.k;for(let p=0;p<M.P;p++){const v=M.bank[p];M.data[p*(M.S+1)+base]=v;if(v<M.lo)M.lo=v;if(v>M.hi)M.hi=v}
+      M.k++;
+    }
+  }
+}
+function counts(){let ahead=0,ruin=0,sum=0;for(let p=0;p<M.P;p++){if(M.bank[p]>M.start)ahead++;if(M.ruined[p])ruin++;sum+=M.bank[p]-M.start}return{ahead,ruin,mean:sum/M.P}}
+function figs(){
+  const c=counts(),pa=c.ahead/M.P*100,pr=c.ruin/M.P*100,edge=M.n?-M.net/M.n*100:0;
+  $('fAhead').textContent=pa.toFixed(1).replace('.',',')+'%';$('fAhead').className=pa>=50?'up':'dn';
+  $('fRuin').textContent=pr.toFixed(1).replace('.',',')+'%';$('fRuin').className=c.ruin?'dn':'';
+  $('fEdge').textContent=M.n?(edge<0?'−':'')+Math.abs(edge).toFixed(2).replace('.',',')+'%':'–';
+  $('fHands').textContent=M.n.toLocaleString('id-ID');
+  $('mcCount').textContent=M.h.toLocaleString('id-ID');
+  $('mcBar').style.width=(M.h/M.H*100)+'%';
+  return c;
+}
+function fit(cv,h){
+  const w=cv.clientWidth||cv.parentElement.clientWidth,dpr=Math.min(2,devicePixelRatio||1);
+  if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);cv.style.height=h+'px'}
+  const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);return[c,w];
+}
+function ticks(lo,hi,n){const span=hi-lo||1;let st=10**Math.floor(Math.log10(span/n));const e=span/n/st;if(e>=7.5)st*=10;else if(e>=3.5)st*=5;else if(e>=1.5)st*=2;const o=[];for(let v=Math.ceil(lo/st)*st;v<=hi+1e-9;v+=st)o.push(v);return o}
+function short(v){const a=Math.abs(v);const s=a>=1e6?(a/1e6).toFixed(1).replace('.',',')+'jt':a>=1e3?(a/1e3).toFixed(a>=1e4?0:1).replace('.',',')+'rb':String(Math.round(a));return(v<0?'−$':'$')+s}
+function drawPaths(){
+  const cv=$('paths'),H=cv.clientWidth<560?270:350,[c,W]=fit(cv,H);
+  const gold=css('--gold'),red=css('--red'),iv=css('--ivory'),dim=css('--dim'),font='600 12px '+css('--body');
+  const lo0=Math.min(M.lo,M.start-M.bet*4),hi0=Math.max(M.hi,M.start+M.bet*4),pad=(hi0-lo0)*.06;
+  const tl=lo0-pad,th=hi0+pad;
+  if(M.done){M.vlo=tl;M.vhi=th}else{M.vlo+=(tl-M.vlo)*.25;M.vhi+=(th-M.vhi)*.25}
+  const lo=M.vlo,hi=M.vhi,L=50,R=W<560?66:78,T=12,B=26,pw=W-L-R,ph=H-T-B,S=M.S,kmax=M.k-1;
+  const X=k=>L+pw*M.marks[k]/M.H,Y=v=>T+ph*(1-(v-lo)/(hi-lo));
+  c.font=font;c.textBaseline='middle';c.textAlign='right';
+  for(const t of ticks(lo,hi,5)){const y=Y(t);c.strokeStyle='rgba(255,255,255,.08)';c.lineWidth=1;c.beginPath();c.moveTo(L,y);c.lineTo(L+pw,y);c.stroke();c.fillStyle=dim;c.fillText(short(t),L-8,y)}
+  c.textBaseline='top';c.textAlign='left';c.fillText('0',L,H-B+8);c.textAlign='right';c.fillText(M.H.toLocaleString('id-ID')+' tangan',L+pw,H-B+8);
+  if(lo<0&&hi>0){c.strokeStyle='rgba(229,72,77,.5)';c.beginPath();c.moveTo(L,Y(0));c.lineTo(L+pw,Y(0));c.stroke()}
+  const show=Math.min(M.P,140),stp=M.P/show;
+  c.lineWidth=1.1;c.globalAlpha=M.P>300?.3:.42;
+  for(let s=0;s<show;s++){
+    const p=Math.floor(s*stp),b=p*(S+1);
+    c.strokeStyle=M.data[b+kmax]>M.start?gold:red;c.beginPath();
+    for(let k=0;k<=kmax;k++){const x=X(k),y=Y(M.data[b+k]);k?c.lineTo(x,y):c.moveTo(x,y)}c.stroke();
+  }
+  c.globalAlpha=1;
+  if(!M.done&&kmax>0){for(let s=0;s<show;s++){const p=Math.floor(s*stp),v=M.data[p*(S+1)+kmax];c.fillStyle=v>M.start?gold:red;c.beginPath();c.arc(X(kmax),Y(v),2.2,0,7);c.fill()}}
+  c.setLineDash([6,5]);c.strokeStyle=iv;c.globalAlpha=.6;c.lineWidth=1.3;c.beginPath();c.moveTo(L,Y(M.start));c.lineTo(L+pw,Y(M.start));c.stroke();c.setLineDash([]);c.globalAlpha=1;
+  c.fillStyle=iv;c.textAlign='left';c.textBaseline='middle';c.fillText('modal awal',L+pw+8,Y(M.start));
+  const mean=[];for(let k=0;k<=kmax;k++){let sm=0;for(let p=0;p<M.P;p++)sm+=M.data[p*(S+1)+k];mean.push(sm/M.P)}
+  c.strokeStyle='rgba(0,0,0,.5)';c.lineWidth=5;c.beginPath();mean.forEach((v,k)=>k?c.lineTo(X(k),Y(v)):c.moveTo(X(k),Y(v)));c.stroke();
+  c.strokeStyle=iv;c.lineWidth=2.6;c.beginPath();mean.forEach((v,k)=>k?c.lineTo(X(k),Y(v)):c.moveTo(X(k),Y(v)));c.stroke();
+  if(kmax>0){const my=Y(mean[kmax]);c.beginPath();c.arc(X(kmax),my,4.5,0,7);c.fill();
+    let ly=my+(Math.abs(my-Y(M.start))<16?(my>Y(M.start)?14:-14):0);c.font='800 12px '+css('--body');c.fillText('rata-rata',X(kmax)+8,ly)}
+}
+function drawSeats(){
+  const cv=$('seats'),w=cv.clientWidth||300,P=M.P;
+  const cellsz=Math.max(7,Math.floor(Math.sqrt(w*Math.min(220,w*.62)/P))),cols=Math.max(1,Math.floor(w/cellsz)),rows=Math.ceil(P/cols);
+  const [c]=fit(cv,rows*cellsz),gold=css('--gold'),red=css('--red');
+  const r=cellsz*.36,off=(w-cols*cellsz)/2;
+  for(let p=0;p<P;p++){
+    const x=off+(p%cols+.5)*cellsz,y=(Math.floor(p/cols)+.5)*cellsz,v=M.bank[p];
+    c.beginPath();c.arc(x,y,r,0,7);
+    if(M.ruined[p]&&v<M.bet){c.strokeStyle='rgba(255,255,255,.35)';c.lineWidth=1.2;c.stroke()}
+    else{c.fillStyle=v>M.start?gold:v<M.start?red:'#9fb7a8';c.fill()}
+  }
+}
+function drawHist(prog=1){
+  const cv=$('hist'),H=cv.clientWidth<560?180:220,[c,W]=fit(cv,H);
+  let lo=Infinity,hi=-Infinity;for(const v of M.bank){if(v<lo)lo=v;if(v>hi)hi=v}
+  if(hi-lo<M.bet*2){hi+=M.bet;lo-=M.bet}
+  const nb=Math.min(36,Math.max(12,Math.round(Math.sqrt(M.P)*1.5))),bw=(hi-lo)/nb,bins=new Array(nb).fill(0);
+  for(const v of M.bank)bins[Math.min(nb-1,Math.floor((v-lo)/bw))]++;
+  const mx=Math.max(...bins),L=34,R=8,T=8,B=26,pw=W-L-R,ph=H-T-B,gold=css('--gold'),red=css('--red'),dim=css('--dim'),iv=css('--ivory');
+  c.font='600 12px '+css('--body');c.textBaseline='middle';c.textAlign='right';
+  for(const t of ticks(0,mx,3)){const y=T+ph*(1-t/mx);c.strokeStyle='rgba(255,255,255,.08)';c.beginPath();c.moveTo(L,y);c.lineTo(L+pw,y);c.stroke();c.fillStyle=dim;c.fillText(t,L-6,y)}
+  const e=1-(1-prog)**3;
+  for(let i=0;i<nb;i++){const x=L+pw*i/nb,h=ph*bins[i]/mx*Math.min(1,Math.max(0,e*1.6-i/nb*.6)),mid=lo+bw*(i+.5);
+    c.fillStyle=mid>M.start?gold:red;c.fillRect(x+1,T+ph-h,pw/nb-2,h)}
+  if(M.start>lo&&M.start<hi){const sx=L+pw*(M.start-lo)/(hi-lo);c.setLineDash([6,5]);c.strokeStyle=iv;c.globalAlpha=.7;c.beginPath();c.moveTo(sx,T);c.lineTo(sx,T+ph);c.stroke();c.setLineDash([]);c.globalAlpha=1}
+  c.fillStyle=dim;c.textBaseline='top';c.textAlign='left';c.fillText(short(lo),L,H-B+8);c.textAlign='right';c.fillText(short(hi),L+pw,H-B+8);
+}
+function frame(){
+  if(!M||M.done)return;
+  step(M.skip?45:12,M.skip?1e9:Math.max(1,Math.ceil(M.H/180)));
+  figs();drawPaths();drawSeats();
+  if(M.h<M.H)raf=requestAnimationFrame(frame);else finish(true);
+}
+function finish(anim){
+  M.done=true;const c=figs();drawPaths();drawSeats();
+  const lossPct=Math.round((M.P-c.ahead)/M.P*100);
+  $('mcH').textContent=`Setelah ${M.H.toLocaleString('id-ID')} tangan, rata-rata pemain pulang ${sgn(c.mean)}`;
+  $('mcSub').textContent=`${lossPct}% pemain berakhir di bawah modal awal ${usd(M.start)}. Setiap garis adalah modal satu pemain virtual dengan taruhan ${usd(M.bet)} per tangan: emas sedang untung, merah sedang rugi.`;
+  $('mcGo').disabled=false;$('mcSkip').disabled=true;
+  if(anim&&!RM){const t0=performance.now();const f=t=>{const p=Math.min(1,(t-t0)/900);drawHist(p);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)}else drawHist(1);
+  const row=document.querySelector(`.br[data-h="${M.H}"] .bt`);
+  if(row&&M.strat==='basic'&&M.pay===1.5){const m=document.createElement('span');m.className='me';const pa=c.ahead/M.P*100;m.style.left=Math.min(100,pa/50*100)+'%';m.dataset.t='simulasimu '+Math.round(pa)+'%';row.appendChild(m)}
+  save();
+}
+function run(anim){
+  cancelAnimationFrame(raf);setupRun();
+  $('mcGo').disabled=true;$('mcSkip').disabled=!anim;
+  $('mcH').textContent='Kartu sedang dibagikan…';{const h=$('hist');h.getContext('2d').clearRect(0,0,h.width,h.height)}
+  if(anim)raf=requestAnimationFrame(frame);
+  else{step(1e9,1e9);finish(false)}
+}
+$('setup').addEventListener('submit',e=>{e.preventDefault();run(true);$('paths').scrollIntoView({behavior:RM?'auto':'smooth',block:'center'})});
+$('mcSkip').addEventListener('click',()=>{if(M)M.skip=true});
+const ro=new ResizeObserver(()=>{if(M&&M.done){drawPaths();drawSeats();drawHist(1)}});ro.observe($('paths').parentElement);
+
+/* ---------- why: luck vs edge, paired bars ---------- */
+{
+  const sd=115.6,edge=0.538,rows=[100,1000,10000,100000],mx=edge*100000;
+  $('pairs').innerHTML=rows.map(n=>{const s=sd*Math.sqrt(n),e=edge*n;
+    return `<div class="pair"><span>${n.toLocaleString('id-ID')} tangan</span><div class="pb s" style="width:${Math.max(1,s/mx*100)}%" title="±${usd(s)}"></div><div class="pb e" style="width:${Math.max(.6,e/mx*100)}%" title="${usd(-e)}"></div></div>
+    <div class="pair" style="margin-top:-8px"><span></span><span style="grid-row:auto;font-size:13px;color:var(--ivory)">±${usd(s)} lawan −${usd(e).replace('$','$')}</span></div>`}).join('');
+}
+
+/* ---------- keep the game and settings through a page update ---------- */
+function save(){window.claude?.hot?.snapshot?.(()=>({bank:G.bank,bet:G.bet,stats:G.stats,mc:{P:radio('mcP'),N:radio('mcN'),S:radio('mcS'),Y:radio('mcY'),bet:$('mcBet').value,bank:$('mcBank').value}}))}
+function start(d){
+  if(d&&typeof d.bank==='number'){G.bank=d.bank;G.bet=d.bet||0;if(d.stats)G.stats=d.stats}
+  if(d&&d.mc){const m=d.mc;[['mcP',m.P],['mcN',m.N],['mcS',m.S],['mcY',m.Y]].forEach(([n,v])=>{const i=document.querySelector(`input[name="${n}"][value="${v}"]`);if(i)i.checked=true});if(m.bet)$('mcBet').value=m.bet;if(m.bank)$('mcBank').value=m.bank}
+  paint();save();run(false);
+  document.fonts?.ready?.then(()=>{if(M&&M.done){drawPaths();drawHist(1)}});
+}
+document.querySelectorAll('#setup input').forEach(i=>i.addEventListener('change',save));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
